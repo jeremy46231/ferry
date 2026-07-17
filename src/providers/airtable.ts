@@ -146,12 +146,19 @@ export interface UpsertResult {
   created: boolean
 }
 
+interface UpsertResponse {
+  records: AirtableRecord[]
+  createdRecords?: string[]
+}
+
 /**
- * Create or update the User row for an identity, keyed on Slack ID.
+ * Create or update the User row for an identity, keyed on Slack ID, in a single
+ * Airtable `performUpsert` request rather than a find-then-write round trip.
  *
- * Ferry mints the `Auth Token` itself and writes it on creation (no reliance on
- * an Airtable automation, and no create-then-reread round trip). Returning users
- * keep their existing token.
+ * The identity fields never include `Auth Token`, so an existing row keeps
+ * whatever token it already has. Ferry mints a token only for a freshly-created
+ * row — a second PATCH, since one upsert can't set a create-only field — and
+ * backfills one for the rare existing row that somehow lacks one.
  */
 export async function upsertUser(
   cfg: AirtableConfig,
@@ -161,48 +168,43 @@ export async function upsertUser(
     throw new Error('cannot upsert a User without a Slack ID')
   }
   const table = encodeURIComponent(cfg.tables.users)
-  const existing = await findUserBySlackId(cfg, identity.slack_id)
   const fields = identityToUserFields(identity)
 
-  if (existing) {
-    const existingToken = existing.fields[USER_FIELDS.authToken]
-    const authToken =
-      typeof existingToken === 'string' && existingToken.length > 0
-        ? existingToken
-        : randomToken()
-    // Preserve/backfill the token; refresh identity fields.
-    const record = await airtableFetch<AirtableRecord>(
-      cfg,
-      `${table}/${existing.id}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({
-          fields: { ...fields, [USER_FIELDS.authToken]: authToken },
-          typecast: true,
-        }),
-      }
-    )
-    return { record, authToken, created: false }
-  }
-
-  const authToken = randomToken()
-  const record = await airtableFetch<AirtableRecord>(cfg, table, {
-    method: 'POST',
+  const res = await airtableFetch<UpsertResponse>(cfg, table, {
+    method: 'PATCH',
     body: JSON.stringify({
-      fields: { ...fields, [USER_FIELDS.authToken]: authToken },
+      performUpsert: { fieldsToMergeOn: [USER_FIELDS.slackId] },
+      records: [{ fields }],
       typecast: true,
     }),
   })
-  return { record, authToken, created: true }
-}
+  const record = res.records[0]
+  if (!record) throw new Error('airtable upsert returned no record')
+  const created = res.createdRecords?.includes(record.id) ?? false
 
-/** Fetch a single User record by id (to read link fields, tokens, etc). */
-export function getUser(
-  cfg: AirtableConfig,
-  recordId: string
-): Promise<AirtableRecord> {
-  const table = encodeURIComponent(cfg.tables.users)
-  return airtableFetch<AirtableRecord>(cfg, `${table}/${recordId}`)
+  const existingToken = record.fields[USER_FIELDS.authToken]
+  if (
+    !created &&
+    typeof existingToken === 'string' &&
+    existingToken.length > 0
+  ) {
+    return { record, authToken: existingToken, created: false }
+  }
+
+  // New row (or an existing one missing a token): mint and write it.
+  const authToken = randomToken()
+  const patched = await airtableFetch<AirtableRecord>(
+    cfg,
+    `${table}/${record.id}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({
+        fields: { [USER_FIELDS.authToken]: authToken },
+        typecast: true,
+      }),
+    }
+  )
+  return { record: patched, authToken, created }
 }
 
 /** Read the stored Hackatime access token from a User record, if any. */
@@ -230,55 +232,116 @@ export function updateUserHackatime(
   })
 }
 
-async function deleteRecords(
-  cfg: AirtableConfig,
-  tableName: string,
-  ids: string[]
-): Promise<void> {
-  const table = encodeURIComponent(tableName)
-  for (const group of chunk(ids, 10)) {
-    const query = group
-      .map((id) => `records[]=${encodeURIComponent(id)}`)
-      .join('&')
-    await airtableFetch(cfg, `${table}?${query}`, { method: 'DELETE' })
-  }
-}
-
 export interface ProjectSnapshot {
   name: string
   seconds: number
 }
 
+interface ExistingProject {
+  id: string
+  name: string
+  seconds: number
+}
+
+/** Read specific Hackatime Projects rows (id, name, time) by record id. */
+async function getProjectsByIds(
+  cfg: AirtableConfig,
+  ids: string[]
+): Promise<ExistingProject[]> {
+  if (ids.length === 0) return []
+  const table = encodeURIComponent(cfg.tables.hackatimeProjects)
+  const out: ExistingProject[] = []
+  for (const group of chunk(ids, 50)) {
+    const formula = `OR(${group
+      .map((id) => `RECORD_ID() = ${formulaString(id)}`)
+      .join(',')})`
+    const path = `${table}?filterByFormula=${encodeURIComponent(formula)}&pageSize=50`
+    const data = await airtableFetch<ListResponse<Record<string, unknown>>>(
+      cfg,
+      path
+    )
+    for (const rec of data.records) {
+      const name = rec.fields[PROJECT_FIELDS.name]
+      if (typeof name !== 'string') continue
+      const time = rec.fields[PROJECT_FIELDS.time]
+      out.push({
+        id: rec.id,
+        name,
+        seconds: typeof time === 'number' ? time : 0,
+      })
+    }
+  }
+  return out
+}
+
 /**
- * Replace a user's Hackatime Projects rows with a fresh snapshot: delete the
- * existing linked rows, then create the new ones. Matches the "snapshot at
- * submit, re-sync overwrites" behaviour.
+ * Sync a fresh Hackatime snapshot onto a user's project rows *without* deleting
+ * and recreating them — so any extra metadata on a row survives and its record
+ * id stays stable. Projects are matched by name (unique per user in Hackatime):
+ *
+ *   - name already present, time changed -> PATCH just the `Time`
+ *   - name not present yet               -> create the row
+ *   - a row whose project no longer appears -> left untouched
+ *
+ * Vanished projects are intentionally NOT removed, so metadata on them is never
+ * destroyed. Because matching is by name, a project that reappears re-uses its
+ * existing row rather than creating a duplicate.
  */
-export async function replaceUserProjects(
+export async function syncUserProjects(
   cfg: AirtableConfig,
   userRecordId: string,
   existingProjectIds: string[],
   projects: ProjectSnapshot[]
 ): Promise<void> {
+  const existing = await getProjectsByIds(cfg, existingProjectIds)
+  const byName = new Map(existing.map((p) => [p.name, p]))
+
+  const toCreate: ProjectSnapshot[] = []
+  const toUpdate: { id: string; seconds: number }[] = []
+  for (const p of projects) {
+    const match = byName.get(p.name)
+    if (!match) toCreate.push(p)
+    else if (match.seconds !== p.seconds)
+      toUpdate.push({ id: match.id, seconds: p.seconds })
+  }
+
   const table = encodeURIComponent(cfg.tables.hackatimeProjects)
+  const writes: Promise<unknown>[] = []
 
-  if (existingProjectIds.length > 0) {
-    await deleteRecords(cfg, cfg.tables.hackatimeProjects, existingProjectIds)
+  for (const group of chunk(toUpdate, 10)) {
+    writes.push(
+      airtableFetch(cfg, table, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          records: group.map((u) => ({
+            id: u.id,
+            fields: { [PROJECT_FIELDS.time]: u.seconds },
+          })),
+          typecast: true,
+        }),
+      })
+    )
+  }
+  for (const group of chunk(toCreate, 10)) {
+    writes.push(
+      airtableFetch(cfg, table, {
+        method: 'POST',
+        body: JSON.stringify({
+          records: group.map((p) => ({
+            fields: {
+              [PROJECT_FIELDS.name]: p.name,
+              [PROJECT_FIELDS.time]: p.seconds,
+              [PROJECT_FIELDS.user]: [userRecordId],
+            },
+          })),
+          typecast: true,
+        }),
+      })
+    )
   }
 
-  for (const group of chunk(projects, 10)) {
-    const records = group.map((p) => ({
-      fields: {
-        [PROJECT_FIELDS.name]: p.name,
-        [PROJECT_FIELDS.time]: p.seconds,
-        [PROJECT_FIELDS.user]: [userRecordId],
-      },
-    }))
-    await airtableFetch(cfg, table, {
-      method: 'POST',
-      body: JSON.stringify({ records, typecast: true }),
-    })
-  }
+  // Independent record sets (distinct ids) — safe to run concurrently.
+  await Promise.all(writes)
 }
 
 /** Read the linked Hackatime Projects record ids from a User record. */

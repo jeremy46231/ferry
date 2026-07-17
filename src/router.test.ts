@@ -117,14 +117,14 @@ describe('hack club auth callback', () => {
             },
           })
         }
-        // Airtable: no existing user, then create.
-        if (
-          url.includes('api.airtable.com') &&
-          (init?.method ?? 'GET') === 'GET'
-        ) {
-          return json({ records: [] })
+        // Airtable: upsert creates the row, then the token PATCH.
+        if (url.endsWith('/appX/User') && init?.method === 'PATCH') {
+          return json({
+            records: [{ id: 'recNew', fields: {} }],
+            createdRecords: ['recNew'],
+          })
         }
-        if (url.includes('api.airtable.com') && init?.method === 'POST') {
+        if (url.includes('/User/recNew') && init?.method === 'PATCH') {
           return json({ id: 'recNew', fields: {} })
         }
         throw new Error(`unexpected fetch: ${url}`)
@@ -209,6 +209,7 @@ describe('hackatime flow', () => {
   function hcaNewUserMock() {
     return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input)
+      const method = init?.method ?? 'GET'
       if (url.includes('auth.hackclub.com') && url.endsWith('/oauth/token')) {
         return json({ access_token: 'hca-tok', token_type: 'Bearer' })
       }
@@ -222,16 +223,18 @@ describe('hackatime flow', () => {
           },
         })
       }
-      if (
-        url.includes('api.airtable.com') &&
-        (init?.method ?? 'GET') === 'GET'
-      ) {
-        return json({ records: [] })
+      // Upsert creates the row (id in createdRecords) ...
+      if (url.endsWith('/appX/User') && method === 'PATCH') {
+        return json({
+          records: [{ id: 'recNew', fields: {} }],
+          createdRecords: ['recNew'],
+        })
       }
-      if (url.includes('api.airtable.com') && init?.method === 'POST') {
+      // ... then the create-only Auth Token PATCH.
+      if (url.includes('/User/recNew') && method === 'PATCH') {
         return json({ id: 'recNew', fields: {} })
       }
-      throw new Error(`unexpected fetch: ${url}`)
+      throw new Error(`unexpected fetch: ${method} ${url}`)
     })
   }
 
@@ -282,11 +285,9 @@ describe('hackatime flow', () => {
             },
           })
         }
-        // Existing user with a stored, encrypted Hackatime token.
-        if (
-          url.includes('api.airtable.com') &&
-          url.includes('filterByFormula')
-        ) {
+        // Upsert returns the existing user (token preserved, HT token present,
+        // no linked projects yet) — no create-only token PATCH.
+        if (url.endsWith('/appX/User') && method === 'PATCH') {
           return json({
             records: [
               {
@@ -294,18 +295,10 @@ describe('hackatime flow', () => {
                 fields: { 'Auth Token': 'kept', 'Hackatime Token': encrypted },
               },
             ],
+            createdRecords: [],
           })
         }
-        if (url.includes('/User/recExisting') && method === 'PATCH') {
-          return json({
-            id: 'recExisting',
-            fields: { 'Hackatime Token': encrypted },
-          })
-        }
-        if (url.includes('/User/recExisting') && method === 'GET') {
-          return json({ id: 'recExisting', fields: {} })
-        }
-        // Reuse path: fetch projects with the decrypted token.
+        // Reuse path: fetch projects with the decrypted token, then create.
         if (
           url.includes('hackatime.hackclub.com/api/v1/authenticated/projects')
         ) {
@@ -375,11 +368,10 @@ describe('hackatime flow', () => {
             ],
           })
         }
+        // updateUserHackatime PATCH; the response's (empty) project links mean
+        // no existing rows to reconcile against.
         if (url.includes('/User/recNew') && method === 'PATCH') {
           return json({ id: 'recNew', fields: {} })
-        }
-        if (url.includes('/User/recNew') && method === 'GET') {
-          return json({ id: 'recNew', fields: {} }) // no existing projects
         }
         if (url.includes('api.airtable.com') && method === 'POST') {
           created.push(JSON.parse(init?.body as string))

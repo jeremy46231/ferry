@@ -207,15 +207,19 @@ Hackatime tokens are persisted (in Airtable) for reuse.
 
 Talk to Airtable via REST (`fetch`). Tables (names overridable):
 
-- **User** — one row per submitter, **deduped by Slack ID**. Written by Ferry:
-  `Slack ID`, `First Name`, `Last Name`, `Email`, `Birthday`, address parts,
-  `Hackatime User ID`, encrypted `Hackatime Token`, and `Auth Token`. Ferry
-  **mints the `Auth Token`** and writes it on creation (no automation, no
-  create-then-reread round trip); it's the Fillout linking key. Returning users
-  keep their existing token.
+- **User** — one row per submitter, **deduped by Slack ID** via a single
+  Airtable `performUpsert` (merge on `Slack ID`) — no find-then-write round trip.
+  Written by Ferry: `Slack ID`, `First Name`, `Last Name`, `Email`, `Birthday`,
+  address parts, `Hackatime User ID`, encrypted `Hackatime Token`, and
+  `Auth Token`. The `Auth Token` is left out of the upsert (so returning users
+  keep theirs); Ferry **mints one only for a freshly-created row** (a second
+  create-only PATCH). It's the Fillout linking key.
 - **Hackatime Projects** — `Name`, `Time` (duration = total seconds), `User`
-  (link). Snapshot at submit: existing rows for the user are deleted and
-  recreated (overwrite). Time is cropped to `eventStartDate` when set.
+  (link). Reconciled at submit **by project name** (unique per user): matched
+  rows are updated in place (just `Time`), new projects are created, and rows
+  whose project no longer appears are **left untouched** — so extra metadata on
+  a row and its record id survive (no delete/recreate). Time is cropped to
+  `eventStartDate` when set.
 - **YSWS Project Submission** — **not written by Ferry.** Fillout writes it; Ferry
   only seeds the `User` link via the hidden `auth_token`.
 - **YSWS Config** — key/value; read e.g. `YSWS Program (Airtable ID)`.

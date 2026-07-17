@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { type AirtableConfig, findUserBySlackId, upsertUser } from './airtable'
+import {
+  type AirtableConfig,
+  findUserBySlackId,
+  syncUserProjects,
+  upsertUser,
+} from './airtable'
 import type { HcaIdentity } from './hca'
+
+type Rec = { id?: string; fields: Record<string, unknown> }
+type Body = { records: Rec[] }
 
 const cfg: AirtableConfig = {
   apiKey: 'key',
@@ -69,13 +77,27 @@ describe('findUserBySlackId()', () => {
 })
 
 describe('upsertUser()', () => {
-  it('creates a new row with a minted Auth Token and mapped fields', async () => {
-    let posted: { fields: Record<string, unknown> } | undefined
+  it('upserts a new row in one request, then writes a minted Auth Token', async () => {
+    let upsertBody:
+      | { performUpsert?: { fieldsToMergeOn: string[] }; records: [Rec] }
+      | undefined
+    let tokenBody: { fields: Record<string, unknown> } | undefined
     const fetchMock = vi.fn(
-      async (_input: string | URL | Request, init?: RequestInit) => {
-        if ((init?.method ?? 'GET') === 'GET') return json({ records: [] })
-        posted = JSON.parse(init?.body as string)
-        return json({ id: 'recNew', fields: posted?.fields ?? {} })
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input)
+        const body = init?.body ? JSON.parse(init.body as string) : undefined
+        if (url.endsWith('/appX/User') && init?.method === 'PATCH') {
+          upsertBody = body
+          return json({
+            records: [{ id: 'recNew', fields: body.records[0].fields }],
+            createdRecords: ['recNew'],
+          })
+        }
+        if (url.includes('/User/recNew') && init?.method === 'PATCH') {
+          tokenBody = body
+          return json({ id: 'recNew', fields: body.fields })
+        }
+        throw new Error(`unexpected: ${init?.method} ${url}`)
       }
     )
     vi.stubGlobal('fetch', fetchMock)
@@ -83,31 +105,39 @@ describe('upsertUser()', () => {
     const result = await upsertUser(cfg, identity)
     expect(result.created).toBe(true)
     expect(result.authToken).toMatch(/^[0-9a-f]{32}$/)
-    expect(posted?.fields['Slack ID']).toBe('U06UYA5GMB5')
-    expect(posted?.fields['First Name']).toBe('Jeremy')
-    expect(posted?.fields.Email).toBe('jeremy@example.com')
-    expect(posted?.fields.Birthday).toBe('2000-01-01')
-    expect(posted?.fields['Address (Line 1)']).toBe('212 Battery St')
-    expect(posted?.fields['State / Province']).toBe('Vermont')
-    expect(posted?.fields['Auth Token']).toBe(result.authToken)
+    // merges on Slack ID; identity fields ride the upsert, Auth Token does not.
+    expect(upsertBody?.performUpsert?.fieldsToMergeOn).toEqual(['Slack ID'])
+    expect(upsertBody?.records[0].fields['Slack ID']).toBe('U06UYA5GMB5')
+    expect(upsertBody?.records[0].fields['First Name']).toBe('Jeremy')
+    expect(upsertBody?.records[0].fields.Email).toBe('jeremy@example.com')
+    expect(upsertBody?.records[0].fields.Birthday).toBe('2000-01-01')
+    expect(upsertBody?.records[0].fields['Address (Line 1)']).toBe(
+      '212 Battery St'
+    )
+    expect(upsertBody?.records[0].fields['Auth Token']).toBeUndefined()
+    // the token is written by the create-only follow-up PATCH.
+    expect(tokenBody?.fields['Auth Token']).toBe(result.authToken)
   })
 
-  it('updates an existing row and preserves its Auth Token', async () => {
-    let patchedId: string | undefined
-    let patched: { fields: Record<string, unknown> } | undefined
+  it('updates an existing row in one request and keeps its Auth Token', async () => {
     const fetchMock = vi.fn(
       async (input: string | URL | Request, init?: RequestInit) => {
-        if ((init?.method ?? 'GET') === 'GET') {
+        const url = String(input)
+        const body = init?.body ? JSON.parse(init.body as string) : undefined
+        if (url.endsWith('/appX/User') && init?.method === 'PATCH') {
+          expect(body.records[0].fields['First Name']).toBe('Jeremy')
+          expect(body.records[0].fields['Auth Token']).toBeUndefined()
           return json({
             records: [
-              { id: 'recExisting', fields: { 'Auth Token': 'kept-token' } },
+              {
+                id: 'recExisting',
+                fields: { 'Auth Token': 'kept-token', 'First Name': 'Jeremy' },
+              },
             ],
+            createdRecords: [],
           })
         }
-        expect(init?.method).toBe('PATCH')
-        patchedId = String(input).split('/User/')[1]
-        patched = JSON.parse(init?.body as string)
-        return json({ id: 'recExisting', fields: patched?.fields ?? {} })
+        throw new Error(`unexpected second call: ${init?.method} ${url}`)
       }
     )
     vi.stubGlobal('fetch', fetchMock)
@@ -115,9 +145,8 @@ describe('upsertUser()', () => {
     const result = await upsertUser(cfg, identity)
     expect(result.created).toBe(false)
     expect(result.authToken).toBe('kept-token')
-    expect(patchedId).toBe('recExisting')
-    expect(patched?.fields['Auth Token']).toBe('kept-token')
-    expect(patched?.fields['First Name']).toBe('Jeremy')
+    // one request only — no create-only follow-up PATCH.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('throws when the identity has no Slack ID', async () => {
@@ -125,5 +154,66 @@ describe('upsertUser()', () => {
     await expect(
       upsertUser(cfg, { ...identity, slack_id: undefined })
     ).rejects.toThrow(/Slack ID/)
+  })
+})
+
+describe('syncUserProjects()', () => {
+  it('updates changed rows in place, creates new ones, and never deletes', async () => {
+    const calls: { method: string; url: string; body?: Body }[] = []
+    const fetchMock = vi.fn(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        const body = init?.body ? JSON.parse(init.body as string) : undefined
+        calls.push({ method, url, body })
+        if (method === 'GET' && url.includes('filterByFormula')) {
+          return json({
+            records: [
+              { id: 'recA', fields: { Name: 'ferry', Time: 3600 } },
+              { id: 'recB', fields: { Name: 'old', Time: 100 } },
+            ],
+          })
+        }
+        return json({ records: [] })
+      }
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await syncUserProjects(
+      cfg,
+      'recUser',
+      ['recA', 'recB'],
+      [
+        { name: 'ferry', seconds: 7200 }, // matched, time changed -> update
+        { name: 'fresh', seconds: 50 }, // new -> create
+        // 'old' is absent -> should be left alone (no delete)
+      ]
+    )
+
+    const patch = calls.find((c) => c.method === 'PATCH')
+    expect(patch?.body?.records).toEqual([
+      { id: 'recA', fields: { Time: 7200 } },
+    ])
+    const post = calls.find((c) => c.method === 'POST')
+    expect(post?.body?.records[0]?.fields.Name).toBe('fresh')
+    expect(post?.body?.records[0]?.fields.Time).toBe(50)
+    expect(post?.body?.records[0]?.fields.User).toEqual(['recUser'])
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+  })
+
+  it('skips the read and only creates when there are no existing rows', async () => {
+    const calls: string[] = []
+    const fetchMock = vi.fn(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        calls.push(`${init?.method ?? 'GET'} ${String(input)}`)
+        return json({ records: [] })
+      }
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await syncUserProjects(cfg, 'recUser', [], [{ name: 'a', seconds: 1 }])
+
+    expect(calls.some((c) => c.includes('filterByFormula'))).toBe(false)
+    expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1)
   })
 })

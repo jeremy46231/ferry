@@ -5,11 +5,10 @@ import { buildAuthorizeUrl, exchangeCode, randomState } from './lib/oauth'
 import type { SessionStore } from './lib/session'
 import {
   type AirtableConfig,
-  getUser,
   hackatimeTokenOf,
   projectIdsOf,
-  replaceUserProjects,
   requireAirtable,
+  syncUserProjects,
   updateUserHackatime,
   upsertUser,
 } from './providers/airtable'
@@ -172,6 +171,7 @@ async function hcaCallback(
     recordId: record.id,
     authToken,
     encryptedHackatimeToken: hackatimeTokenOf(record),
+    existingProjectIds: projectIdsOf(record),
   })
 }
 
@@ -184,6 +184,8 @@ async function advanceAfterUser(
     authToken: string
     /** The at-rest (encrypted) Hackatime token from the User row, if any. */
     encryptedHackatimeToken?: string
+    /** Existing Hackatime Projects row ids linked to the User row. */
+    existingProjectIds: string[]
   }
 ): Promise<Response> {
   const { config, secret } = deps
@@ -200,10 +202,11 @@ async function advanceAfterUser(
     )
     if (token) {
       try {
-        await syncHackatimeProjects(
+        await syncProjects(
           requireAirtable(config),
           ctx.recordId,
           token,
+          ctx.existingProjectIds,
           config.eventStartDate
         )
         return finishToFillout(deps, ctx.authToken)
@@ -287,42 +290,49 @@ async function hackatimeCallback(
   const token = await exchangeCode(endpoints, { code, redirectUri })
 
   const airtable = requireAirtable(config)
-  const htUser = await fetchHackatimeUser(token.access_token)
+  // The numeric id (`/me`) and the project list are independent Hackatime
+  // reads — fetch them together rather than back to back.
+  const [htUser, projects] = await Promise.all([
+    fetchHackatimeUser(token.access_token),
+    fetchProjects(token.access_token, { startDate: config.eventStartDate }),
+  ])
 
-  // Store the token encrypted at rest (the Airtable base is org-readable); use
-  // the plaintext token in-memory to sync projects now.
+  // Store the token encrypted at rest (the Airtable base is org-readable). The
+  // PATCH response carries the row's current project links, so we can reconcile
+  // without a separate read.
   const encryptedToken = await createCipher(
     deps.secret,
     HACKATIME_TOKEN_PURPOSE
   ).seal(token.access_token)
-  await updateUserHackatime(airtable, sess.userRecordId, {
+  const record = await updateUserHackatime(airtable, sess.userRecordId, {
     token: encryptedToken,
     userId: htUser.id,
   })
-  await syncHackatimeProjects(
+  await syncUserProjects(
     airtable,
     sess.userRecordId,
-    token.access_token,
-    config.eventStartDate
+    projectIdsOf(record),
+    projects.map((p) => ({ name: p.name, seconds: p.total_seconds }))
   )
 
   return finishToFillout(deps, sess.authToken)
 }
 
-/** Fetch the user's non-archived Hackatime projects and overwrite their rows.
- * When `startDate` is set, time is counted only on/after that date. */
-async function syncHackatimeProjects(
+/** Fetch the user's Hackatime projects and reconcile them onto the User's
+ * project rows (update-in-place, no destructive delete). When `startDate` is
+ * set, time is counted only on/after that date. */
+async function syncProjects(
   airtable: AirtableConfig,
   recordId: string,
   hackatimeToken: string,
+  existingProjectIds: string[],
   startDate?: string
 ): Promise<void> {
   const projects = await fetchProjects(hackatimeToken, { startDate })
-  const user = await getUser(airtable, recordId)
-  await replaceUserProjects(
+  await syncUserProjects(
     airtable,
     recordId,
-    projectIdsOf(user),
+    existingProjectIds,
     projects.map((p) => ({ name: p.name, seconds: p.total_seconds }))
   )
 }
