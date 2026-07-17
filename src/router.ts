@@ -1,6 +1,5 @@
 import type { ResolvedConfig } from './config'
 import { escapeHtml, htmlResponse } from './http/pages'
-import { createCipher } from './lib/crypto'
 import { buildAuthorizeUrl, exchangeCode, randomState } from './lib/oauth'
 import type { SessionStore } from './lib/session'
 import {
@@ -26,13 +25,8 @@ import {
 
 export interface RouterDeps {
   config: ResolvedConfig
-  /** Master secret, for deriving the at-rest token cipher. */
-  secret: string
   session: SessionStore
 }
-
-/** Purpose label for encrypting the Hackatime token stored in Airtable. */
-const HACKATIME_TOKEN_PURPOSE = 'ferry/hackatime-token/v1'
 
 /** The path prefix without a trailing slash (empty string when mounted at root). */
 function prefix(config: ResolvedConfig): string {
@@ -170,7 +164,7 @@ async function hcaCallback(
   return advanceAfterUser(url, deps, {
     recordId: record.id,
     authToken,
-    encryptedHackatimeToken: hackatimeTokenOf(record),
+    hackatimeToken: hackatimeTokenOf(record),
     existingProjectIds: projectIdsOf(record),
   })
 }
@@ -182,37 +176,32 @@ async function advanceAfterUser(
   ctx: {
     recordId: string
     authToken: string
-    /** The at-rest (encrypted) Hackatime token from the User row, if any. */
-    encryptedHackatimeToken?: string
+    /** The stored Hackatime token from the User row, if any. */
+    hackatimeToken?: string
     /** Existing Hackatime Projects row ids linked to the User row. */
     existingProjectIds: string[]
   }
 ): Promise<Response> {
-  const { config, secret } = deps
+  const { config } = deps
 
   if (config.hackatime.mode === 'off') {
     return finishToFillout(deps, ctx.authToken)
   }
 
-  // If we already have a usable Hackatime token for this user, reuse it
-  // silently: decrypt, sync projects, and move on without a re-login.
-  if (ctx.encryptedHackatimeToken) {
-    const token = await createCipher(secret, HACKATIME_TOKEN_PURPOSE).open(
-      ctx.encryptedHackatimeToken
-    )
-    if (token) {
-      try {
-        await syncProjects(
-          requireAirtable(config),
-          ctx.recordId,
-          token,
-          ctx.existingProjectIds,
-          config.eventStartDate
-        )
-        return finishToFillout(deps, ctx.authToken)
-      } catch {
-        // Stored token no longer works — fall through to re-connect.
-      }
+  // If we already have a stored Hackatime token for this user, reuse it
+  // silently: sync projects and move on without a re-login.
+  if (ctx.hackatimeToken) {
+    try {
+      await syncProjects(
+        requireAirtable(config),
+        ctx.recordId,
+        ctx.hackatimeToken,
+        ctx.existingProjectIds,
+        config.eventStartDate
+      )
+      return finishToFillout(deps, ctx.authToken)
+    } catch {
+      // Stored token no longer works — fall through to re-connect.
     }
   }
 
@@ -297,15 +286,13 @@ async function hackatimeCallback(
     fetchProjects(token.access_token, { startDate: config.eventStartDate }),
   ])
 
-  // Store the token encrypted at rest (the Airtable base is org-readable). The
+  // Store the token as-is: it's a low-scope, per-user Hackatime token, and the
+  // Airtable base already holds far more sensitive PII (home addresses) — so an
+  // Airtable automation can read it directly to pull coding time at submit. The
   // PATCH response carries the row's current project links, so we can reconcile
   // without a separate read.
-  const encryptedToken = await createCipher(
-    deps.secret,
-    HACKATIME_TOKEN_PURPOSE
-  ).seal(token.access_token)
   const record = await updateUserHackatime(airtable, sess.userRecordId, {
-    token: encryptedToken,
+    token: token.access_token,
     userId: htUser.id,
   })
   await syncUserProjects(

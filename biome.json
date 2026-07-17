@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!sandbox"]
+    "includes": ["**", "!sandbox", "!airtable"]
   },
   "formatter": {
     "enabled": true,

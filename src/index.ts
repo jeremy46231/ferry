@@ -87,7 +87,6 @@ export function createFerry(options: FerryConfig = {}): Ferry {
 
       return await handleFerryRequest(request, url, {
         config,
-        secret,
         session,
       })
     } catch (err) {

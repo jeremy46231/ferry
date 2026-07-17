@@ -144,10 +144,10 @@ row, redirect to Fillout again. Supports resubmission / updates.
 
 ## Security / crypto
 
-One master secret (`FERRY_SECRET`) is stretched into purpose-separated AES-GCM
-keys via **HKDF-SHA256** (`crypto.ts` → `createCipher(secret, purpose)`), so the
-cookie key and the DB-token key are never the same key. HKDF assumes a
-high-entropy secret (`openssl rand -hex 32`); it is not a passphrase stretcher.
+The master secret (`FERRY_SECRET`) is stretched via **HKDF-SHA256**
+(`crypto.ts` → `createCipher(secret, purpose)`) into an AES-GCM key used to
+encrypt the session cookie. HKDF assumes a high-entropy secret
+(`openssl rand -hex 32`); it is not a passphrase stretcher.
 
 **Session cookie** (purpose `ferry/session/v1`):
 
@@ -157,19 +157,17 @@ high-entropy secret (`openssl rand -hex 32`); it is not a passphrase stretcher.
 - `HttpOnly; Secure; SameSite=Lax; Path=<basePath>` (`Secure` off only when
   `session.secure: false`, for `http://localhost`).
 
-**Hackatime token at rest** (purpose `ferry/hackatime-token/v1`):
-
-- The stored Hackatime token is a long-lived bearer credential, and Airtable
-  bases are readable org-wide — so it is **encrypted at rest**. Only Ferry can
-  decrypt it to reuse; a decrypt failure falls back to re-OAuth. The
-  `Hackatime User ID` and synced project rows stay plaintext (reviewers need
-  them).
+**Hackatime token at rest** — stored **as-is** on the `User` row. It's a
+low-scope, per-user Hackatime token, and the base already holds home addresses
+and other PII, so encrypting just this one field bought nothing while blocking
+the useful path: an **Airtable automation reads it directly** to pull coding
+time at submission (see [Submitted hours](#submitted-hackatime-hours)) — no
+secret entered into Airtable by hand, no round trip through the deployed site.
 
 **`auth_token`** stays a random opaque token. It is inherently plaintext in
 Airtable (Fillout writes it into the submission and Airtable matches on it), so
 linking trust is bounded by who can write to the base — crypto can't fix that.
-Rotating `FERRY_SECRET` invalidates existing cookies and stored token ciphertext;
-both degrade gracefully (users restart the flow / re-OAuth).
+Rotating `FERRY_SECRET` invalidates existing cookies (users restart the flow).
 
 ## OAuth
 
@@ -210,7 +208,7 @@ Talk to Airtable via REST (`fetch`). Tables (names overridable):
 - **User** — one row per submitter, **deduped by Slack ID** via a single
   Airtable `performUpsert` (merge on `Slack ID`) — no find-then-write round trip.
   Written by Ferry: `Slack ID`, `First Name`, `Last Name`, `Email`, `Birthday`,
-  address parts, `Hackatime User ID`, encrypted `Hackatime Token`, and
+  address parts, `Hackatime User ID`, `Hackatime Token` (stored as-is), and
   `Auth Token`. The `Auth Token` is left out of the upsert (so returning users
   keep theirs); Ferry **mints one only for a freshly-created row** (a second
   create-only PATCH). It's the Fillout linking key.
@@ -221,7 +219,8 @@ Talk to Airtable via REST (`fetch`). Tables (names overridable):
   a row and its record id survive (no delete/recreate). Time is cropped to
   `eventStartDate` when set.
 - **YSWS Project Submission** — **not written by Ferry.** Fillout writes it; Ferry
-  only seeds the `User` link via the hidden `auth_token`.
+  only seeds the `User` link via the hidden `auth_token`. `Submitted Hackatime
+  Projects` / `Submitted Hackatime Hours` are filled by the automation below.
 - **YSWS Config** — key/value; read e.g. `YSWS Program (Airtable ID)`.
 
 ## Fillout redirect
@@ -230,6 +229,23 @@ Final step `302`s to `fillout.formUrl` with the hidden linking key
 (`linkingKeyParam` = the `User` row's `auth_token`) so the eventual submission
 links back to the right `User`. **Only the linking key** is passed — no identity
 prefill mapping to maintain.
+
+## Submitted Hackatime hours
+
+Hours captured at submission are computed **outside Ferry**, by an Airtable
+automation on the submission table (`airtable/submitted-hackatime-hours.js`),
+using the `User` row's stored Hackatime token. It writes two fields:
+
+- **`Submitted Hackatime Projects`** — `"ferry (5.5h), taut-v2 (51.8h)"`, each
+  project's own total from `GET /api/v1/users/my/stats?features=projects`.
+- **`Submitted Hackatime Hours`** — the **overlap-merged** wall-clock total, not
+  the sum: `GET /api/v1/users/my/heartbeats/spans?filter_by_project=…` returns
+  `{start_time,end_time}` intervals which the script merges. Per-project totals
+  can double-count time when two projects' padded sessions overlap the same
+  wall-clock window; merging the spans counts it once. (`unique_total_seconds`
+  from the stats endpoint is *not* this — it's raw distinct heartbeat-seconds and
+  undercounts badly.) The user's OAuth token authenticates `/users/my/*`, so the
+  automation needs no separate key.
 
 ## Repo layout
 

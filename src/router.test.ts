@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFerry, type FerryConfig } from './index'
-import { createCipher } from './lib/crypto'
 
 const BASE = 'https://app.example.com'
 
@@ -259,15 +258,9 @@ describe('hackatime flow', () => {
     expect(res?.headers.get('set-cookie')).toContain('ferry_session=')
   })
 
-  it('reuses a stored (encrypted) Hackatime token without a re-login', async () => {
+  it('reuses a stored Hackatime token without a re-login', async () => {
     const ferry = createFerry(htConfig)
     const { state, cookie } = await startAuth(ferry)
-
-    // Pre-seal a Hackatime token the way the router stores it.
-    const encrypted = await createCipher(
-      'x'.repeat(32),
-      'ferry/hackatime-token/v1'
-    ).seal('stored-tok')
 
     const fetchMock = vi.fn(
       async (input: string | URL | Request, init?: RequestInit) => {
@@ -292,7 +285,10 @@ describe('hackatime flow', () => {
             records: [
               {
                 id: 'recExisting',
-                fields: { 'Auth Token': 'kept', 'Hackatime Token': encrypted },
+                fields: {
+                  'Auth Token': 'kept',
+                  'Hackatime Token': 'stored-tok',
+                },
               },
             ],
             createdRecords: [],
