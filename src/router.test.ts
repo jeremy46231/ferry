@@ -10,7 +10,6 @@ const config: FerryConfig = {
   airtable: { apiKey: 'k', baseId: 'appX' },
   fillout: { formUrl: 'https://forms.example.com/x' },
   secret: 'x'.repeat(32),
-  session: { secure: false },
 }
 
 function json(data: unknown, status = 200): Response {
@@ -78,6 +77,46 @@ describe('hack club auth start', () => {
     expect(location.searchParams.get('scope')).toContain('basic_info')
     expect(state).toMatch(/^[0-9a-f]+$/)
     expect(res.headers.get('set-cookie')).toContain('ferry_session=')
+  })
+})
+
+describe('session cookie security', () => {
+  it('sets Secure over https without any configuration', async () => {
+    const res = await createFerry(config).handle(
+      new Request('https://app.example.com/submit')
+    )
+    expect(res?.headers.get('set-cookie')).toContain('Secure')
+  })
+
+  it('drops Secure on plain-http localhost, so local dev works unconfigured', async () => {
+    const res = await createFerry({ ...config, baseUrl: undefined }).handle(
+      new Request('http://localhost:5173/submit')
+    )
+    expect(res?.headers.get('set-cookie')).not.toContain('Secure')
+  })
+
+  it('keeps Secure on plain http to a real host (never downgrades prod)', async () => {
+    const res = await createFerry({ ...config, baseUrl: undefined }).handle(
+      new Request('http://app.example.com/submit')
+    )
+    expect(res?.headers.get('set-cookie')).toContain('Secure')
+  })
+
+  it('honours x-forwarded-proto from a TLS-terminating proxy', async () => {
+    const res = await createFerry({ ...config, baseUrl: undefined }).handle(
+      new Request('http://app.example.com/submit', {
+        headers: { 'x-forwarded-proto': 'https' },
+      })
+    )
+    expect(res?.headers.get('set-cookie')).toContain('Secure')
+  })
+
+  it('still respects an explicit override', async () => {
+    const res = await createFerry({
+      ...config,
+      session: { secure: false },
+    }).handle(new Request('https://app.example.com/submit'))
+    expect(res?.headers.get('set-cookie')).not.toContain('Secure')
   })
 })
 

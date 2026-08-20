@@ -8,17 +8,11 @@ import { createFerry } from '../../../src/index'
  * OAuth redirect URIs. So register the callbacks as:
  *   <FERRY_BASE_URL>/api/submit/hca/callback
  *   <FERRY_BASE_URL>/api/submit/hackatime/callback
+ *
+ * Cookie `Secure` needs no configuration — Ferry drops it only for plain-http
+ * loopback requests, so `vercel dev` and real deployments both work as-is.
  */
-
-// `vercel dev` serves plain http://localhost, where a Secure cookie is dropped.
-// Deployments (preview + production) are https, so keep Secure on there.
-const isLocal =
-  process.env.VERCEL_ENV === undefined || process.env.VERCEL_ENV === 'development'
-
-const ferry = createFerry({
-  basePath: '/api/submit',
-  session: { secure: !isLocal },
-})
+const ferry = createFerry({ basePath: '/api/submit' })
 
 export default {
   async fetch(request: Request): Promise<Response> {

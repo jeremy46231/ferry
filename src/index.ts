@@ -1,6 +1,7 @@
 import { type ResolvedConfig, resolveConfig, validateConfig } from './config'
 import { type ConnectMiddleware, toNodeMiddleware } from './http/node'
 import { textResponse } from './http/pages'
+import { shouldUseSecureCookie } from './http/secure'
 import { createSessionStore, type SessionStore } from './lib/session'
 import { handleFerryRequest } from './router'
 import type { FerryConfig } from './types'
@@ -49,19 +50,23 @@ function isUnderBasePath(pathname: string, basePath: string): boolean {
 export function createFerry(options: FerryConfig = {}): Ferry {
   const config = resolveConfig(options)
 
-  // Built lazily once the secret is known to be present (see handle()).
-  let sessionStore: SessionStore | null = null
-  function getSessionStore(secret: string): SessionStore {
-    if (!sessionStore) {
-      sessionStore = createSessionStore({
+  // Built lazily once the secret is known to be present (see handle()), and
+  // keyed on `secure` — which is per-request when auto-detected, but only ever
+  // takes two values, so at most two stores are ever created.
+  const sessionStores = new Map<boolean, SessionStore>()
+  function getSessionStore(secret: string, secure: boolean): SessionStore {
+    let store = sessionStores.get(secure)
+    if (!store) {
+      store = createSessionStore({
         secret,
         cookieName: config.session.cookieName,
         path: config.basePath,
         ttlSeconds: config.session.ttlSeconds,
-        secure: config.session.secure,
+        secure,
       })
+      sessionStores.set(secure, store)
     }
-    return sessionStore
+    return store
   }
 
   async function handle(request: Request): Promise<Response | null> {
@@ -83,7 +88,10 @@ export function createFerry(options: FerryConfig = {}): Ferry {
       // to satisfy the type checker (belt-and-suspenders).
       const secret = config.secret
       if (!secret) return textResponse(500, 'Ferry is misconfigured.')
-      const session = getSessionStore(secret)
+      const session = getSessionStore(
+        secret,
+        shouldUseSecureCookie(request, url, config.session.secure)
+      )
 
       return await handleFerryRequest(request, url, {
         config,

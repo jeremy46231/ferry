@@ -2,11 +2,7 @@ import { createFerry } from '../../src/index'
 import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
-  // secure:false so the session cookie works over http://localhost.
-  const ferry = createFerry({
-    env: loadEnv(mode, process.cwd(), 'FERRY_'),
-    session: { secure: false }
-  })
+  const ferry = createFerry({ env: loadEnv(mode, process.cwd(), 'FERRY_') })
 
   return {
     server: { port: 5173, strictPort: true },

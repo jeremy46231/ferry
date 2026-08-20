@@ -60,7 +60,8 @@ export interface ResolvedConfig {
   session: {
     cookieName: string
     ttlSeconds: number
-    secure: boolean
+    /** `undefined` means auto-detect per request (see `http/secure.ts`). */
+    secure: boolean | undefined
   }
 }
 
@@ -101,6 +102,15 @@ function normalizeBasePath(input: string | undefined): string {
   // strip trailing slashes (but keep root as "/")
   p = p.replace(/\/+$/, '')
   return p === '' ? '/' : p
+}
+
+/** Parse a boolean-ish env value; `undefined` when unset or unrecognised. */
+function toBool(value: string | undefined): boolean | undefined {
+  if (value === undefined) return undefined
+  const v = value.trim().toLowerCase()
+  if (v === 'true' || v === '1') return true
+  if (v === 'false' || v === '0') return false
+  return undefined
 }
 
 /**
@@ -164,7 +174,7 @@ export function resolveConfig(input: FerryConfig = {}): ResolvedConfig {
     session: {
       cookieName: input.session?.cookieName ?? 'ferry_session',
       ttlSeconds: input.session?.ttlSeconds ?? 3600,
-      secure: input.session?.secure ?? true,
+      secure: input.session?.secure ?? toBool(read('FERRY_SESSION_SECURE')),
     },
   }
 }

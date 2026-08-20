@@ -13,7 +13,7 @@ matches `/submit` itself as well as nested paths like
 ```ts
 import { createFerry } from '@jeremy46231/ferry'
 
-const ferry = createFerry({ session: { secure: false } })
+const ferry = createFerry()
 
 async function handler(request: Request) {
   return (await ferry.handle(request)) ?? new Response('Not found', { status: 404 })
@@ -25,9 +25,9 @@ export const dynamic = 'force-dynamic'
 
 `ferry.handle(request)` returns a `Response` for anything under `/submit`, or
 `null` if the path isn't Ferry's — in which case we fall back to a 404.
-`session.secure: false` is passed explicitly so the session cookie works over
-plain `http://localhost`. Ferry reads the rest of its config (`FERRY_*`) from
-`process.env`, which Next.js populates automatically from `.env.local`.
+Ferry reads its config (`FERRY_*`) from `process.env`, which Next.js populates
+automatically from `.env.local`. The session cookie's `Secure` flag needs no
+configuration — Ferry drops it only for plain-http loopback requests.
 
 ## Running it
 

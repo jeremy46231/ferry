@@ -1,6 +1,6 @@
 import { createFerry } from '@jeremy46231/ferry'
 
-const ferry = createFerry({ session: { secure: false } })
+const ferry = createFerry()
 
 async function handler(request: Request) {
   return (await ferry.handle(request)) ?? new Response('Not found', { status: 404 })

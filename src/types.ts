@@ -80,7 +80,11 @@ export interface FerryConfig {
     cookieName?: string
     /** Session lifetime in seconds. Default 3600. */
     ttlSeconds?: number
-    /** Emit the `Secure` cookie attribute. Default `true`. */
+    /**
+     * Emit the `Secure` cookie attribute. Defaults to auto-detecting from the
+     * request: on for everything except plain http to a loopback host, so
+     * local dev works without configuration. Env: `FERRY_SESSION_SECURE`.
+     */
     secure?: boolean
   }
 }

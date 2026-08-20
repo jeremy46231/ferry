@@ -18,7 +18,7 @@ export interface Env {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const ferry = createFerry({ env, session: { secure: false } })
+    const ferry = createFerry({ env })
     return (await ferry.handle(request)) ?? env.ASSETS.fetch(request)
   },
 } satisfies ExportedHandler<Env>
