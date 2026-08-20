@@ -30,9 +30,12 @@ Two route files re-export it, one line each:
 export { default } from '../../lib/ferry'
 ```
 
-Both are needed because a catch-all matches sub-paths but not the bare mount
-path, and `/api/submit` is the flow's entry point. Keeping the instance in
-`lib/` (outside `api/`) means it isn't itself treated as a route.
+Both are needed: a Vercel catch-all serves sub-paths but **not** its own bare
+path, and `/api/submit` is the flow's entry point. (Confirmed on a real
+deployment — with only `[...path].ts`, `/api/submit` 404s while the callbacks
+work.) Keeping the instance in `lib/` (outside `api/`) means it isn't itself
+treated as a route; a two-file variant that skips `lib/` by putting the setup
+in `index.ts` and re-exporting it from `[...path].ts` works too.
 
 ### basePath is the whole configuration
 
