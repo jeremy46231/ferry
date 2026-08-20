@@ -20,7 +20,7 @@
     ],
     "paths": {
       "@/*": ["./*"],
-      "ferry": ["../../src/index.ts"]
+      "@jeremy46231/ferry": ["../../src/index.ts"]
     }
   },
   "include": [

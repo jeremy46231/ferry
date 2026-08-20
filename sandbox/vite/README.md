@@ -26,4 +26,4 @@ Hack Club Auth → Hackatime → Fillout. Creds come from the repo-root `.env`
 
 > This sandbox imports Ferry's TypeScript source directly (`../../src/index`),
 > so library edits are picked up on restart — no build or publish step. (In a
-> real app you'd `npm i ferry` and `import { createFerry } from 'ferry'`.)
+> real app you'd `npm i @jeremy46231/ferry` and `import { createFerry } from '@jeremy46231/ferry'`.)

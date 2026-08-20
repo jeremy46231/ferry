@@ -16,7 +16,7 @@ for you, and it's a library you run rather than a hosted service.
 ## Contract
 
 ```ts
-import { createFerry } from 'ferry'
+import { createFerry } from '@jeremy46231/ferry'
 
 const ferry = createFerry(config) // config optional; see below
 
@@ -271,10 +271,11 @@ ferry/                 # the npm package (this repo)
   package.json         # bun, tsdown build, ESM+CJS exports, types
   biome.json, tsconfig.json, tsconfig.test.json, tsdown.config.ts
 sandbox/               # one integration harness per host, all on :5173 (creds
-  vite/                #   gitignored). vite uses ferry.middleware(); web-native
-  sveltekit/           #   hosts call ferry.handle() directly (SvelteKit hook,
-  nextjs/              #   Next catch-all route, Worker fetch). Each imports the
-  workers/             #   library's src/ directly (bun run sandbox:setup).
+  vercel/              #   gitignored). vite uses ferry.middleware(); web-native
+  vite/                #   hosts call ferry.handle() directly (Vercel Function,
+  sveltekit/           #   SvelteKit hook, Next catch-all, Worker fetch). Each
+  nextjs/              #   imports the library's src/ directly, so edits are live
+  workers/             #   (bun run sandbox:setup). vercel/ is the reference.
 ```
 
 ## Host integration

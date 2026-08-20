@@ -16,6 +16,9 @@ tmp*
 .wrangler
 sandbox/**/dist
 
+# airtable automation scripts (pasted into the Airtable UI, kept local)
+airtable/
+
 # misc
 *.log
 *.tsbuildinfo

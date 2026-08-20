@@ -1,4 +1,4 @@
-import { createFerry } from 'ferry'
+import { createFerry } from '@jeremy46231/ferry'
 
 const ferry = createFerry({ session: { secure: false } })
 

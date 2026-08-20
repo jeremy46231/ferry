@@ -1,0 +1,16 @@
+{
+  "name": "ferry-sandbox-vercel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "ln -sf ../../.env .env.local && bun install",
+    "dev": "vercel dev --listen 5173",
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^5.9.3",
+    "vercel": "^48.2.4",
+    "vite": "^8.1.4"
+  }
+}

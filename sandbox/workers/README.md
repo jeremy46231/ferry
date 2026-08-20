@@ -6,7 +6,7 @@ static assets binding.
 ## Integration
 
 The entire integration is `src/index.ts` (imports the local source; a real app
-would `import { createFerry } from 'ferry'`):
+would `import { createFerry } from '@jeremy46231/ferry'`):
 
 ```ts
 import { createFerry } from '../../../src/index'
@@ -49,4 +49,4 @@ they're passed explicitly via `createFerry({ env })`.
 This sandbox imports Ferry's TypeScript source directly (`../../../src/index`),
 which Wrangler bundles with esbuild — so library edits are picked up on the next
 `wrangler dev` rebuild, no build or publish step. (In a real app you'd
-`npm i ferry` and `import { createFerry } from 'ferry'`.)
+`npm i @jeremy46231/ferry` and `import { createFerry } from '@jeremy46231/ferry'`.)

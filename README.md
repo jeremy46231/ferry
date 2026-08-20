@@ -8,13 +8,17 @@ Fillout hand-off.
 See [`DESIGN.md`](./DESIGN.md) for the architecture and decisions.
 
 > **Status:** the full flow works end to end — **Hack Club Auth → eligibility →
-> Airtable upsert → Hackatime (reuse-or-connect) → project sync → Fillout**. Not
-> published to npm yet. See [`DESIGN.md`](./DESIGN.md) § Open items.
+> Airtable upsert → Hackatime (reuse-or-connect) → project sync → Fillout**.
+> Published as `@jeremy46231/ferry`. See [`DESIGN.md`](./DESIGN.md) § Open items.
 
 ## Usage
 
+```sh
+npm i @jeremy46231/ferry
+```
+
 ```ts
-import { createFerry } from 'ferry'
+import { createFerry } from '@jeremy46231/ferry'
 
 const ferry = createFerry() // reads FERRY_* env; pass overrides to createFerry({...})
 
@@ -61,14 +65,17 @@ bun run check       # biome lint + format + import sorting (check only)
 bun run check:fix   # biome, with autofixes applied
 ```
 
-Integration sandboxes live in `sandbox/` — one per host (`vite`, `sveltekit`,
-`nextjs`, `workers`), each mounting Ferry at `/submit` on port 5173. Put your
-dev creds in a repo-root `.env` (copy `.env.example`), then:
+Integration sandboxes live in `sandbox/` — one per host (`vercel`, `vite`,
+`sveltekit`, `nextjs`, `workers`), each serving Ferry on port 5173. Put your dev
+creds in a repo-root `.env` (copy `.env.example`), then:
 
 ```sh
 bun run sandbox:setup      # symlink .env into each sandbox and install
-bun run sandbox:vite       # run one sandbox (also :sveltekit, :nextjs, :workers)
+bun run sandbox:vercel     # run one (also :vite, :sveltekit, :nextjs, :workers)
 ```
+
+**`sandbox/vercel` is the reference setup** for a typical YSWS site: a static
+Vite build with Ferry as a Vercel Function.
 
 `sandbox:setup` runs each sandbox's own `setup` script, which **symlinks** the
 root `.env` to that host's env file (`.env` / `.env.local` / `.dev.vars`) — so
@@ -79,12 +86,18 @@ sandbox's `README.md`.
 
 Wiring Ferry into a host is a line or two:
 
-| Host                          | Integration                                                            |
-| ----------------------------- | ---------------------------------------------------------------------- |
-| Node (Vite/Express/Connect)   | `server.middlewares.use(ferry.middleware())`                           |
-| SvelteKit (`hooks.server.ts`) | `(await ferry.handle(event.request)) ?? resolve(event)`                |
-| Next.js (catch-all route)     | `(await ferry.handle(request)) ?? new Response(null, { status: 404 })` |
-| Cloudflare Workers (`fetch`)  | `(await ferry.handle(request)) ?? env.ASSETS.fetch(request)`           |
+| Host                            | Integration                                                            |
+| ------------------------------- | ---------------------------------------------------------------------- |
+| Vercel Function (`api/…`)       | `(await ferry.handle(request)) ?? new Response(null, { status: 404 })` |
+| Node (Vite/Express/Connect)     | `server.middlewares.use(ferry.middleware())`                           |
+| SvelteKit (`hooks.server.ts`)   | `(await ferry.handle(event.request)) ?? resolve(event)`                |
+| Next.js (catch-all route)       | `(await ferry.handle(request)) ?? new Response(null, { status: 404 })` |
+| Cloudflare Workers (`fetch`)    | `(await ferry.handle(request)) ?? env.ASSETS.fetch(request)`           |
+
+The mount path is configurable: `basePath` drives both
+inbound matching and the OAuth redirect URIs Ferry builds, so set it to wherever
+the host mounts you (e.g. `/api/submit` on Vercel) and register the callbacks to
+match.
 
 Web-native hosts call `handle(request)` directly; Node servers use the
 `middleware()` adapter. Runtimes without `process.env` (Workers) pass the env

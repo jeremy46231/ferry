@@ -5,7 +5,7 @@ A minimal SvelteKit app that mounts Ferry at `/submit` for manual testing.
 Integration is one server hook, `src/hooks.server.ts`:
 
 ```ts
-import { createFerry } from 'ferry'
+import { createFerry } from '@jeremy46231/ferry'
 import type { Handle } from '@sveltejs/kit'
 import { env } from '$env/dynamic/private'
 
@@ -37,5 +37,5 @@ through Hack Club Auth → Hackatime → Fillout. Creds come from the repo-root
 
 > This sandbox imports Ferry's TypeScript source directly (the hook uses
 > `../../../src/index`), so library edits hot-reload — no build or publish step.
-> (In a real app you'd `npm i ferry` and `import { createFerry } from 'ferry'`,
+> (In a real app you'd `npm i @jeremy46231/ferry` and `import { createFerry } from '@jeremy46231/ferry'`,
 > as shown above.)

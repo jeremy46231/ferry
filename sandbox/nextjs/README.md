@@ -11,7 +11,7 @@ matches `/submit` itself as well as nested paths like
 `/submit/hca/callback`:
 
 ```ts
-import { createFerry } from 'ferry'
+import { createFerry } from '@jeremy46231/ferry'
 
 const ferry = createFerry({ session: { secure: false } })
 
@@ -50,8 +50,8 @@ from having a lockfile above this directory.
 ## Consuming Ferry
 
 This sandbox imports Ferry's TypeScript source directly, so library edits
-hot-reload — no build or publish step. `tsconfig.json` aliases `ferry` →
-`../../src/index.ts` (so the route reads `import … from 'ferry'` like a real
+hot-reload — no build or publish step. `tsconfig.json` aliases `@jeremy46231/ferry` →
+`../../src/index.ts` (so the route reads `import … from '@jeremy46231/ferry'` like a real
 app) and `next.config.ts` sets `experimental.externalDir` to compile source
 from outside this directory.
 

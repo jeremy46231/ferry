@@ -1,9 +1,24 @@
 {
-  "name": "ferry",
-  "version": "0.0.0",
+  "name": "@jeremy46231/ferry",
+  "version": "0.1.0",
   "description": "Framework-agnostic library that automates the Hack Club YSWS submission flow.",
-  "type": "module",
+  "keywords": [
+    "hackclub",
+    "ysws",
+    "airtable",
+    "hackatime",
+    "fillout",
+    "oauth"
+  ],
+  "homepage": "https://github.com/jeremy46231/ferry#readme",
+  "bugs": "https://github.com/jeremy46231/ferry/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jeremy46231/ferry.git"
+  },
   "license": "MIT",
+  "author": "Jeremy Woolley",
+  "type": "module",
   "sideEffects": false,
   "engines": {
     "node": ">=18"
@@ -21,8 +36,12 @@
       "require": "./dist/index.cjs"
     }
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsdown",
+    "prepack": "bun run check && bun run typecheck && bun run test && bun run build",
     "dev": "tsdown --watch",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
@@ -30,11 +49,12 @@
     "format": "biome format --write .",
     "check": "biome check .",
     "check:fix": "biome check --write .",
-    "sandbox:setup": "(cd sandbox/vite && bun run setup) && (cd sandbox/sveltekit && bun run setup) && (cd sandbox/nextjs && bun run setup) && (cd sandbox/workers && bun run setup)",
+    "sandbox:setup": "(cd sandbox/vite && bun run setup) && (cd sandbox/sveltekit && bun run setup) && (cd sandbox/nextjs && bun run setup) && (cd sandbox/workers && bun run setup) && (cd sandbox/vercel && bun run setup)",
     "sandbox:vite": "cd sandbox/vite && bun run dev",
     "sandbox:sveltekit": "cd sandbox/sveltekit && bun run dev",
     "sandbox:nextjs": "cd sandbox/nextjs && bun run dev",
-    "sandbox:workers": "cd sandbox/workers && bun run dev"
+    "sandbox:workers": "cd sandbox/workers && bun run dev",
+    "sandbox:vercel": "cd sandbox/vercel && bun run dev"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.4",
