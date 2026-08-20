@@ -95,9 +95,10 @@ describe('session cookie security', () => {
     expect(res?.headers.get('set-cookie')).not.toContain('Secure')
   })
 
-  it('keeps Secure on plain http to a real host (never downgrades prod)', async () => {
-    const res = await createFerry({ ...config, baseUrl: undefined }).handle(
-      new Request('http://app.example.com/submit')
+  it('treats a configured https baseUrl as authoritative over the request', async () => {
+    // proxy terminates TLS and forwards plain http without x-forwarded-proto
+    const res = await createFerry(config).handle(
+      new Request('http://internal-host:8080/submit')
     )
     expect(res?.headers.get('set-cookie')).toContain('Secure')
   })

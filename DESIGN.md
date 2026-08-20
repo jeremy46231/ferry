@@ -155,12 +155,13 @@ encrypt the session cookie. HKDF assumes a high-entropy secret
   `pending`, the user's `auth_token`, and the Airtable `userRecordId` once known.
   **Raw OAuth tokens never touch the cookie.**
 - `HttpOnly; Secure; SameSite=Lax; Path=<basePath>`. `Secure` is decided per
-  request: on by default, off only for plain-http requests to a loopback host
-  (`localhost`, `127.0.0.0/8`, `::1`), which is exactly when a browser would
-  drop the cookie and break local dev. `x-forwarded-proto` is honoured, so a
-  TLS-terminating proxy still gets `Secure`; a non-loopback host always does,
-  so a misconfigured proxy can't silently downgrade production. Override with
-  `session.secure` / `FERRY_SESSION_SECURE`.
+  request from the protocol, since a browser drops a `Secure` cookie over plain
+  http and that would break `http://localhost`. Precedence: explicit
+  `session.secure` / `FERRY_SESSION_SECURE`, then `baseUrl`'s scheme if set
+  (authoritative — a TLS-terminating proxy may forward http without saying so),
+  then `x-forwarded-proto`, then the request scheme. Protocol rather than
+  `NODE_ENV` because `NODE_ENV` isn't set on every runtime: `wrangler dev`
+  exposes a `process.env` holding only the `.dev.vars` entries.
 
 **Hackatime token at rest** — stored **as-is** on the `User` row. It's a
 low-scope, per-user Hackatime token, and the base already holds home addresses
@@ -269,7 +270,7 @@ ferry/                 # the npm package (this repo)
     http/              # request/response plumbing
       pages.ts         #   minimal built-in HTML + text responses
       node.ts          #   Connect (req,res,next) adapter -> ferry.middleware()
-      secure.ts        #   per-request cookie Secure decision (loopback = off)
+      secure.ts        #   per-request cookie Secure decision (protocol)
     providers/         # external service clients
       hackclub.ts      #   /api/v1/me, eligibility
       hackatime.ts     #   /authenticated/me + /authenticated/projects

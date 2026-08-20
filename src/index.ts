@@ -90,7 +90,10 @@ export function createFerry(options: FerryConfig = {}): Ferry {
       if (!secret) return textResponse(500, 'Ferry is misconfigured.')
       const session = getSessionStore(
         secret,
-        shouldUseSecureCookie(request, url, config.session.secure)
+        shouldUseSecureCookie(request, url, {
+          explicit: config.session.secure,
+          baseUrl: config.baseUrl,
+        })
       )
 
       return await handleFerryRequest(request, url, {
