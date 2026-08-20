@@ -22,20 +22,31 @@ export default {
 Vercel's Node runtime accepts a Web-standard `fetch` handler, which is exactly
 Ferry's shape — no adapter, no `(req, res)` shim.
 
-Two route files re-export it, one line each:
+One file per Ferry route re-exports it, one line each:
 
 ```ts
-// api/submit/index.ts        -> /api/submit
-// api/submit/[...path].ts    -> /api/submit/hca/callback, etc.
+// api/submit/index.ts                  -> /api/submit
+// api/submit/hca/callback.ts           -> /api/submit/hca/callback
+// api/submit/hackatime/callback.ts     -> /api/submit/hackatime/callback
 export { default } from '../../lib/ferry'
 ```
 
-Both are needed: a Vercel catch-all serves sub-paths but **not** its own bare
-path, and `/api/submit` is the flow's entry point. (Confirmed on a real
-deployment — with only `[...path].ts`, `/api/submit` 404s while the callbacks
-work.) Keeping the instance in `lib/` (outside `api/`) means it isn't itself
-treated as a route; a two-file variant that skips `lib/` by putting the setup
-in `index.ts` and re-exporting it from `[...path].ts` works too.
+Static files rather than a `[...path].ts` catch-all, for two reasons found on a
+real deployment:
+
+- **A catch-all in a plain `api/` directory matched only one segment.** With
+  `api/submit/[...path].ts`, `/api/submit/anything` invoked the function but
+  `/api/submit/hca/callback` returned a Vercel 404 — it never routed. Catch-alls
+  appear to be a Next.js feature, not a plain-`api/` one.
+- **A route file cannot import another route file.** `export { default } from
+  './index'` inside `api/` failed at runtime with `FUNCTION_INVOCATION_FAILED`.
+  Shared code has to live outside `api/`, which is why the instance is in
+  `lib/`.
+
+Ferry has exactly three routes, so enumerating them costs three one-line files
+and needs no dynamic routing at all. `vercel.json` also carries a fallback
+rewrite from `/api/submit/(.*)`; `vercel.json` rewrites only apply when nothing
+on the filesystem matched, so it cannot shadow the three real routes.
 
 ### basePath is the whole configuration
 

@@ -2,5 +2,16 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "outputDirectory": "dist",
-  "redirects": [{ "source": "/submit", "destination": "/api/submit" }]
+  "redirects": [
+    {
+      "source": "/submit",
+      "destination": "/api/submit"
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/submit/(.*)",
+      "destination": "/api/submit"
+    }
+  ]
 }
