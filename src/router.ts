@@ -62,13 +62,20 @@ export async function handleFerryRequest(
   const bp = prefix(deps.config)
   const path = url.pathname
 
-  if (path === deps.config.basePath || path === `${bp}/`) {
-    return startHackclubAuth(url, deps)
+  // Routes are deliberately flat — one segment under basePath, never nested.
+  // That lets a host with only single-segment dynamic routing (a Vercel
+  // `api/submit/[path].ts`, say) serve the whole flow from one file.
+  if (
+    path === deps.config.basePath ||
+    path === `${bp}/` ||
+    path === `${bp}/start`
+  ) {
+    return startHcaAuth(url, deps)
   }
-  if (path === `${bp}/hca/callback`) {
+  if (path === `${bp}/hca`) {
     return hcaCallback(request, url, deps)
   }
-  if (path === `${bp}/hackatime/callback`) {
+  if (path === `${bp}/hackatime`) {
     return hackatimeCallback(request, url, deps)
   }
 
@@ -76,14 +83,11 @@ export async function handleFerryRequest(
 }
 
 /** Entry point: kick off the Hack Club Auth authorization-code flow. */
-async function startHackclubAuth(
-  url: URL,
-  deps: RouterDeps
-): Promise<Response> {
+async function startHcaAuth(url: URL, deps: RouterDeps): Promise<Response> {
   const { config, session } = deps
   const endpoints = requireHcaEndpoints(config)
   const state = randomState()
-  const redirectUri = `${redirectBase(url, config)}/hca/callback`
+  const redirectUri = `${redirectBase(url, config)}/hca`
 
   const authorizeUrl = buildAuthorizeUrl(endpoints, {
     redirectUri,
@@ -130,7 +134,7 @@ async function hcaCallback(
   }
 
   const endpoints = requireHcaEndpoints(config)
-  const redirectUri = `${redirectBase(url, config)}/hca/callback`
+  const redirectUri = `${redirectBase(url, config)}/hca`
   const token = await exchangeCode(endpoints, { code, redirectUri })
   const identity = await fetchIdentity(token.access_token)
 
@@ -218,7 +222,7 @@ async function startHackatimeAuth(
   const { config, session } = deps
   const endpoints = requireHackatimeEndpoints(config)
   const state = randomState()
-  const redirectUri = `${redirectBase(url, config)}/hackatime/callback`
+  const redirectUri = `${redirectBase(url, config)}/hackatime`
 
   const authorizeUrl = buildAuthorizeUrl(endpoints, {
     redirectUri,
@@ -275,7 +279,7 @@ async function hackatimeCallback(
   }
 
   const endpoints = requireHackatimeEndpoints(config)
-  const redirectUri = `${redirectBase(url, config)}/hackatime/callback`
+  const redirectUri = `${redirectBase(url, config)}/hackatime`
   const token = await exchangeCode(endpoints, { code, redirectUri })
 
   const airtable = requireAirtable(config)

@@ -1,6 +1,6 @@
 {
   "name": "@jeremy46231/ferry",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Framework-agnostic library that automates the Hack Club YSWS submission flow.",
   "keywords": [
     "hackclub",

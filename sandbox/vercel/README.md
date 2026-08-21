@@ -22,31 +22,37 @@ export default {
 Vercel's Node runtime accepts a Web-standard `fetch` handler, which is exactly
 Ferry's shape — no adapter, no `(req, res)` shim.
 
-One file per Ferry route re-exports it, one line each:
+The whole integration is one file, `api/submit/[path].ts`:
 
 ```ts
-// api/submit/index.ts                  -> /api/submit
-// api/submit/hca/callback.ts           -> /api/submit/hca/callback
-// api/submit/hackatime/callback.ts     -> /api/submit/hackatime/callback
-export { default } from '../../lib/ferry'
+import { createFerry } from '@jeremy46231/ferry'
+
+const ferry = createFerry({ basePath: '/api/submit' })
+
+export default {
+  async fetch(request: Request): Promise<Response> {
+    return (await ferry.handle(request)) ?? new Response('Not found', { status: 404 })
+  },
+}
 ```
 
-Static files rather than a `[...path].ts` catch-all, for two reasons found on a
-real deployment:
+One file works because Ferry's routes are all **one segment** under `basePath`
+(`start`, `hca`, `hackatime`), and a single dynamic segment is the one kind of
+dynamic route a plain `api/` directory reliably serves. Two things learned the
+hard way on a real deployment:
 
-- **A catch-all in a plain `api/` directory matched only one segment.** With
-  `api/submit/[...path].ts`, `/api/submit/anything` invoked the function but
-  `/api/submit/hca/callback` returned a Vercel 404 — it never routed. Catch-alls
-  appear to be a Next.js feature, not a plain-`api/` one.
+- **A `[...path].ts` catch-all matched only one segment.** `/api/submit/anything`
+  invoked the function, but `/api/submit/hca/callback` returned a Vercel 404 and
+  never routed. Catch-alls appear to be a Next.js feature, not a plain-`api/`
+  one — which is why Ferry has no nested routes.
 - **A route file cannot import another route file.** `export { default } from
   './index'` inside `api/` failed at runtime with `FUNCTION_INVOCATION_FAILED`.
-  Shared code has to live outside `api/`, which is why the instance is in
-  `lib/`.
+  Shared code has to live outside `api/` — moot here, since there's only one
+  file.
 
-Ferry has exactly three routes, so enumerating them costs three one-line files
-and needs no dynamic routing at all. `vercel.json` also carries a fallback
-rewrite from `/api/submit/(.*)`; `vercel.json` rewrites only apply when nothing
-on the filesystem matched, so it cannot shadow the three real routes.
+`vercel.json` redirects both `/submit` and the bare `/api/submit` to
+`/api/submit/start`, so the pretty public link works and nothing needs a second
+function for the mount root.
 
 ### basePath is the whole configuration
 
@@ -56,14 +62,13 @@ sends to Hack Club Auth and Hackatime. So with `basePath: '/api/submit'`,
 register these callbacks on both OAuth apps:
 
 ```
-<FERRY_BASE_URL>/api/submit/hca/callback
-<FERRY_BASE_URL>/api/submit/hackatime/callback
+<FERRY_BASE_URL>/api/submit/hca
+<FERRY_BASE_URL>/api/submit/hackatime
 ```
 
-`vercel.json` adds a cosmetic `/submit` → `/api/submit` redirect so the public
-link can stay pretty. It's a redirect rather than a rewrite deliberately: a
-rewrite would leave it ambiguous whether the function sees the original or the
-destination path, and `basePath` depends on that answer.
+Redirects rather than a rewrite, deliberately: a rewrite would leave it
+ambiguous whether the function sees the original or the destination path, and
+`basePath` depends on that answer.
 
 ## Running
 

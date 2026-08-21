@@ -105,11 +105,17 @@ clear error `Response` at request time (never a boot crash).
 All under `basePath` (default `/submit`). Callback paths match the registered
 OAuth apps.
 
+Routes are deliberately **flat** — one segment under `basePath`, never nested —
+so a host whose dynamic routing only covers a single segment (a Vercel
+`api/submit/[path].ts`) can serve the entire flow from one file. `/submit/start`
+is an alias for the mount root for the same reason: it gives such a host a
+one-segment entry point, so it never needs a second file for the bare path.
+
 | Route                            | Behavior                                                                                                                         |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /submit`                    | Entry. No/expired session → start HCA. Else advance to next incomplete step. Returning users are recognized and re-run silently. |
-| `GET /submit/hca/callback`  | HCA `code`→token, fetch `/api/v1/me`, enforce eligibility (below), upsert `User` row (Ferry mints `Auth Token`). Decide Hackatime. |
-| `GET /submit/hackatime/callback` | Hackatime `code`→token, store encrypted `Hackatime Token` + `Hackatime User ID`, sync projects.                                   |
+| `GET /submit` (or `/submit/start`) | Entry. No/expired session → start HCA. Else advance to next incomplete step. Returning users are recognized and re-run silently. |
+| `GET /submit/hca`  | HCA `code`→token, fetch `/api/v1/me`, enforce eligibility (below), upsert `User` row (Ferry mints `Auth Token`). Decide Hackatime. |
+| `GET /submit/hackatime` | Hackatime `code`→token, store encrypted `Hackatime Token` + `Hackatime User ID`, sync projects.                                   |
 | (internal) redirect to Fillout   | Build Fillout URL with the hidden linking key (`auth_token`), `302`.                                                             |
 
 Unmatched paths under `basePath` → error/404; paths outside `basePath` →

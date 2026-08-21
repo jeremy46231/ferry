@@ -50,8 +50,13 @@ the essentials:
 | `FERRY_FILLOUT_FORM_URL`                            | Where submitters are sent to finish.                                            |
 | `FERRY_EVENT_START_DATE`                            | Optional `YYYY-MM-DD`; scopes Hackatime time to on/after this date.             |
 
-Register your OAuth callbacks at `<FERRY_BASE_URL><basePath>/hca/callback`
-and `.../hackatime/callback` (default `basePath` is `/submit`).
+Register your OAuth callbacks at `<FERRY_BASE_URL><basePath>/hca` and
+`.../hackatime` (default `basePath` is `/submit`).
+
+Every route is one segment under `basePath` — `/submit` (or `/submit/start`),
+`/submit/hca`, `/submit/hackatime` — and never nested. That means a host with
+only single-segment dynamic routing can serve the whole flow from one file; see
+[`sandbox/vercel`](./sandbox/vercel).
 
 ## Development
 

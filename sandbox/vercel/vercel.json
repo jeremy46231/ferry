@@ -5,13 +5,11 @@
   "redirects": [
     {
       "source": "/submit",
-      "destination": "/api/submit"
-    }
-  ],
-  "rewrites": [
+      "destination": "/api/submit/start"
+    },
     {
-      "source": "/api/submit/(.*)",
-      "destination": "/api/submit"
+      "source": "/api/submit",
+      "destination": "/api/submit/start"
     }
   ]
 }

@@ -42,6 +42,24 @@ describe('mount matching', () => {
     expect(await ferry.handle(new Request(`${BASE}/somewhere-else`))).toBeNull()
   })
 
+  it('serves /start as an alias for the mount root', async () => {
+    const ferry = createFerry(config)
+    const root = await ferry.handle(new Request(`${BASE}/submit`))
+    const start = await ferry.handle(new Request(`${BASE}/submit/start`))
+    expect(start?.status).toBe(302)
+    expect(new URL(start?.headers.get('location') as string).origin).toBe(
+      new URL(root?.headers.get('location') as string).origin
+    )
+  })
+
+  it('keeps every route one segment deep (single-segment host routing)', async () => {
+    const ferry = createFerry(config)
+    // the old nested forms must not resurrect
+    for (const p of ['/submit/hca/callback', '/submit/hackatime/callback']) {
+      expect((await ferry.handle(new Request(`${BASE}${p}`)))?.status).toBe(404)
+    }
+  })
+
   it('404s unmatched paths under basePath', async () => {
     const ferry = createFerry(config)
     const res = await ferry.handle(new Request(`${BASE}/submit/nope`))
@@ -72,7 +90,7 @@ describe('hack club auth start', () => {
     )
     expect(location.searchParams.get('client_id')).toBe('hca')
     expect(location.searchParams.get('redirect_uri')).toBe(
-      'https://app.example.com/submit/hca/callback'
+      'https://app.example.com/submit/hca'
     )
     expect(location.searchParams.get('scope')).toContain('basic_info')
     expect(state).toMatch(/^[0-9a-f]+$/)
@@ -126,7 +144,7 @@ describe('hack club auth callback', () => {
     const ferry = createFerry(config)
     const { cookie } = await startAuth(ferry)
     const res = await ferry.handle(
-      new Request(`${BASE}/submit/hca/callback?code=abc&state=wrong`, {
+      new Request(`${BASE}/submit/hca?code=abc&state=wrong`, {
         headers: { cookie },
       })
     )
@@ -172,7 +190,7 @@ describe('hack club auth callback', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const res = await ferry.handle(
-      new Request(`${BASE}/submit/hca/callback?code=abc&state=${state}`, {
+      new Request(`${BASE}/submit/hca?code=abc&state=${state}`, {
         headers: { cookie },
       })
     )
@@ -201,7 +219,7 @@ describe('hack club auth callback', () => {
     )
 
     const res = await ferry.handle(
-      new Request(`${BASE}/submit/hca/callback?code=abc&state=${state}`, {
+      new Request(`${BASE}/submit/hca?code=abc&state=${state}`, {
         headers: { cookie },
       })
     )
@@ -229,7 +247,7 @@ describe('hack club auth callback', () => {
     )
 
     const res = await ferry.handle(
-      new Request(`${BASE}/submit/hca/callback?code=abc&state=${state}`, {
+      new Request(`${BASE}/submit/hca?code=abc&state=${state}`, {
         headers: { cookie },
       })
     )
@@ -283,7 +301,7 @@ describe('hackatime flow', () => {
     vi.stubGlobal('fetch', hcaNewUserMock())
 
     const res = await ferry.handle(
-      new Request(`${BASE}/submit/hca/callback?code=abc&state=${state}`, {
+      new Request(`${BASE}/submit/hca?code=abc&state=${state}`, {
         headers: { cookie },
       })
     )
@@ -293,7 +311,7 @@ describe('hackatime flow', () => {
       'https://hackatime.hackclub.com/oauth/authorize'
     )
     expect(loc.searchParams.get('redirect_uri')).toBe(
-      'https://app.example.com/submit/hackatime/callback'
+      'https://app.example.com/submit/hackatime'
     )
     expect(res?.headers.get('set-cookie')).toContain('ferry_session=')
   })
@@ -349,7 +367,7 @@ describe('hackatime flow', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const res = await ferry.handle(
-      new Request(`${BASE}/submit/hca/callback?code=abc&state=${state}`, {
+      new Request(`${BASE}/submit/hca?code=abc&state=${state}`, {
         headers: { cookie },
       })
     )
@@ -370,7 +388,7 @@ describe('hackatime flow', () => {
     const { state: hcState, cookie: hcCookie } = await startAuth(ferry)
     vi.stubGlobal('fetch', hcaNewUserMock())
     const toHackatime = await ferry.handle(
-      new Request(`${BASE}/submit/hca/callback?code=abc&state=${hcState}`, {
+      new Request(`${BASE}/submit/hca?code=abc&state=${hcState}`, {
         headers: { cookie: hcCookie },
       })
     )
@@ -419,12 +437,9 @@ describe('hackatime flow', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const res = await ferry.handle(
-      new Request(
-        `${BASE}/submit/hackatime/callback?code=xyz&state=${htState}`,
-        {
-          headers: { cookie: htCookie },
-        }
-      )
+      new Request(`${BASE}/submit/hackatime?code=xyz&state=${htState}`, {
+        headers: { cookie: htCookie },
+      })
     )
     expect(res?.status).toBe(302)
     const loc = new URL(res?.headers.get('location') as string)
