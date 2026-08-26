@@ -141,21 +141,22 @@ too.
 
 Fetch the canonical template without reading it or the destination env file into
 context. When appending to a non-empty file, separate it with
-`\n\n##### Ferry\n`. The following Vercel example also replaces the template's
+`\n\n##### Ferry\n\n`. The following Vercel example also replaces the template's
 known local and production URL placeholders while streaming it into `.env`:
 
 ```sh
-{ printf '\n\n##### Ferry\n'
+{ printf '\n\n##### Ferry\n\n'
   curl -fsSL https://raw.githubusercontent.com/jeremy46231/ferry/main/.env.example \
-    | sed -e 's|http://localhost:????/submit/|http://localhost:3000/api/submit/|' \
-          -e 's|https://???\.hackclub\.com/submit/|https://programname.hackclub.com/api/submit/|'
+    | sed -e 's|/submit/|/api/submit/|g' \
+          -e 's|localhost:????|localhost:3000|g' \
+          -e 's|???\.hackclub\.com|programname.hackclub.com|g'
 } >> .env
 ```
 
 Use the project's actual env filename, local port, production origin, and
-`basePath`. Omit the `printf` when creating a new or empty file. Remove a `sed`
-expression rather than guessing a value that is not known yet; the placeholder
-should remain for the user.
+`basePath`. Omit the `printf` when creating a new or empty file. Adjust the path
+expression independently of the origins so it always matches `basePath`; remove
+the port or hostname expression rather than guessing an unknown value.
 
 The setup instructions in the copied template are for the user, not the agent.
 Do not carry them out, duplicate them, or summarize them elsewhere. When
