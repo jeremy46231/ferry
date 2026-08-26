@@ -349,3 +349,94 @@ export function projectIdsOf(record: AirtableRecord): string[] {
   const ids = record.fields[USER_FIELDS.hackatimeProjects]
   return Array.isArray(ids) ? (ids as string[]) : []
 }
+
+/** Field names on the `YSWS Config` key/value table. */
+const CONFIG_FIELDS = {
+  key: 'Key',
+  value: 'Value',
+} as const
+
+/** The config key holding the program's first countable day (`YYYY-MM-DD`). */
+export const CONFIG_KEY_START_DATE = 'Start Date'
+
+/**
+ * Write `value` into the config table under `key`, but only when nothing is
+ * there yet — an existing value always wins, so editing the row in Airtable is
+ * not silently reverted on the next request. Returns true if it wrote.
+ */
+export async function seedConfigValue(
+  cfg: AirtableConfig,
+  key: string,
+  value: string
+): Promise<boolean> {
+  const table = encodeURIComponent(cfg.tables.config)
+  const formula = `{${CONFIG_FIELDS.key}} = ${formulaString(key)}`
+  const path = `${table}?filterByFormula=${encodeURIComponent(formula)}&maxRecords=1`
+  const data = await airtableFetch<ListResponse<Record<string, unknown>>>(
+    cfg,
+    path
+  )
+  const existing = data.records[0]
+
+  const current = existing?.fields[CONFIG_FIELDS.value]
+  if (typeof current === 'string' && current.trim().length > 0) return false
+
+  if (existing) {
+    await airtableFetch(cfg, `${table}/${existing.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        fields: { [CONFIG_FIELDS.value]: value },
+        typecast: true,
+      }),
+    })
+  } else {
+    await airtableFetch(cfg, table, {
+      method: 'POST',
+      body: JSON.stringify({
+        records: [
+          {
+            fields: {
+              [CONFIG_FIELDS.key]: key,
+              [CONFIG_FIELDS.value]: value,
+            },
+          },
+        ],
+        typecast: true,
+      }),
+    })
+  }
+  return true
+}
+
+/** Bases this instance has already seeded, so warm invocations do no work. */
+const seededBases = new Set<string>()
+
+/**
+ * Copy `eventStartDate` into the config table when its row is blank, so the
+ * Airtable automation that totals Hackatime hours has a window even if nobody
+ * filled one in by hand. Without it that automation counts all-time hours.
+ *
+ * Fire-and-forget on purpose: the result doesn't affect this request, and the
+ * write is idempotent, so a serverless runtime freezing mid-flight just means
+ * the next request tries again.
+ */
+export function seedEventStartDate(config: ResolvedConfig): void {
+  const { apiKey, baseId } = config.airtable
+  const date = config.eventStartDate
+  if (!apiKey || !baseId || !date || seededBases.has(baseId)) return
+  seededBases.add(baseId)
+
+  seedConfigValue(requireAirtable(config), CONFIG_KEY_START_DATE, date)
+    .then((wrote) => {
+      if (wrote) {
+        console.log(
+          `[ferry] set "${CONFIG_KEY_START_DATE}" to ${date} in ${config.airtable.tables.config}`
+        )
+      }
+    })
+    .catch((err) => {
+      // Let a transient failure retry on the next request.
+      seededBases.delete(baseId)
+      console.error('[ferry] could not seed the config table:', err)
+    })
+}

@@ -7,6 +7,7 @@ import {
   hackatimeTokenOf,
   projectIdsOf,
   requireAirtable,
+  seedEventStartDate,
   syncUserProjects,
   updateUserHackatime,
   upsertUser,
@@ -85,6 +86,7 @@ export async function handleFerryRequest(
 /** Entry point: kick off the Hack Club Auth authorization-code flow. */
 async function startHcaAuth(url: URL, deps: RouterDeps): Promise<Response> {
   const { config, session } = deps
+  seedEventStartDate(config)
   const endpoints = requireHcaEndpoints(config)
   const state = randomState()
   const redirectUri = `${redirectBase(url, config)}/hca`

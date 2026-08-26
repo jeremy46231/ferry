@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   type AirtableConfig,
   findUserBySlackId,
+  seedConfigValue,
   syncUserProjects,
   upsertUser,
 } from './airtable'
@@ -215,5 +216,76 @@ describe('syncUserProjects()', () => {
 
     expect(calls.some((c) => c.includes('filterByFormula'))).toBe(false)
     expect(calls.filter((c) => c.startsWith('POST'))).toHaveLength(1)
+  })
+})
+
+describe('seedConfigValue()', () => {
+  it('leaves an existing value alone', async () => {
+    const calls: string[] = []
+    const fetchMock = vi.fn(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        calls.push(`${init?.method ?? 'GET'} ${String(input)}`)
+        return json({
+          records: [
+            {
+              id: 'recCfg',
+              fields: { Key: 'Start Date', Value: '2026-07-01' },
+            },
+          ],
+        })
+      }
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await seedConfigValue(cfg, 'Start Date', '2026-09-01')).toBe(false)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('/appX/YSWS%20Config?')
+  })
+
+  it('fills a row whose value is blank', async () => {
+    const calls: {
+      method: string
+      body?: { fields: Record<string, unknown> }
+    }[] = []
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, init?: RequestInit) => {
+        calls.push({
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        })
+        if (!init?.method)
+          return json({
+            records: [{ id: 'recCfg', fields: { Key: 'Start Date' } }],
+          })
+        return json({ id: 'recCfg', fields: {} })
+      }
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await seedConfigValue(cfg, 'Start Date', '2026-09-01')).toBe(true)
+    const patch = calls.find((c) => c.method === 'PATCH')
+    expect(patch?.body?.fields.Value).toBe('2026-09-01')
+  })
+
+  it('creates the row when the key is missing entirely', async () => {
+    const calls: { method: string; body?: Body }[] = []
+    const fetchMock = vi.fn(
+      async (_input: string | URL | Request, init?: RequestInit) => {
+        calls.push({
+          method: init?.method ?? 'GET',
+          body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        })
+        if (!init?.method) return json({ records: [] })
+        return json({ records: [{ id: 'recNew', fields: {} }] })
+      }
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await seedConfigValue(cfg, 'Start Date', '2026-09-01')).toBe(true)
+    const post = calls.find((c) => c.method === 'POST')
+    expect(post?.body?.records[0]?.fields).toEqual({
+      Key: 'Start Date',
+      Value: '2026-09-01',
+    })
   })
 })
