@@ -142,21 +142,25 @@ too.
 Fetch the canonical template without reading it or the destination env file into
 context. When appending to a non-empty file, separate it with
 `\n\n##### Ferry\n\n`. The following Vercel example also replaces the template's
-known local and production URL placeholders while streaming it into `.env`:
+known local and production URL placeholders and generates `FERRY_SECRET` while
+streaming it into `.env`:
 
 ```sh
 { printf '\n\n##### Ferry\n\n'
   curl -fsSL https://raw.githubusercontent.com/jeremy46231/ferry/main/.env.example \
     | sed -e 's|/submit/|/api/submit/|g' \
           -e 's|localhost:????|localhost:3000|g' \
-          -e 's|???\.hackclub\.com|programname.hackclub.com|g'
+          -e 's|???\.hackclub\.com|programname.hackclub.com|g' \
+          -e "s|^FERRY_SECRET=$|FERRY_SECRET=$(openssl rand -hex 32)|"
 } >> .env
 ```
 
 Use the project's actual env filename, local port, production origin, and
 `basePath`. Omit the `printf` when creating a new or empty file. Adjust the path
 expression independently of the origins so it always matches `basePath`; remove
-the port or hostname expression rather than guessing an unknown value.
+the port or hostname expression rather than guessing an unknown value. Generate
+the secret only for the runtime env file; leave it blank in any committed env
+template.
 
 The setup instructions in the copied template are for the user, not the agent.
 Do not carry them out, duplicate them, or summarize them elsewhere. When
