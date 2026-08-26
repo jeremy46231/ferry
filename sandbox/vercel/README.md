@@ -5,24 +5,9 @@ Function** — the shape most Hack Club YSWS sites use.
 
 ## The integration
 
-Ferry is set up once in `lib/ferry.ts`:
-
-```ts
-import { createFerry } from '@jeremy46231/ferry'
-
-const ferry = createFerry({ basePath: '/api/submit' })
-
-export default {
-  async fetch(request: Request): Promise<Response> {
-    return (await ferry.handle(request)) ?? new Response('Not found', { status: 404 })
-  },
-}
-```
-
 Vercel's Node runtime accepts a Web-standard `fetch` handler, which is exactly
-Ferry's shape — no adapter, no `(req, res)` shim.
-
-The whole integration is one file, `api/submit/[path].ts`:
+Ferry's shape — no adapter, no `(req, res)` shim. The whole integration is one
+file, `api/submit/[path].ts`:
 
 ```ts
 import { createFerry } from '@jeremy46231/ferry'
@@ -95,7 +80,8 @@ derives the origin from the incoming request, so every preview deployment would
 produce a different `redirect_uri` and the OAuth apps would reject it.
 
 Cookies use `Secure` on Vercel and drop it under `vercel dev`, which serves
-plain `http://localhost` — see the `VERCEL_ENV` check in `lib/ferry.ts`.
+plain `http://localhost`. Ferry works that out per request from the protocol, so
+neither case needs configuring.
 
 ## Consuming Ferry
 

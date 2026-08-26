@@ -1,11 +1,18 @@
 # Ferry
 
+Paste into your favorite coding agent:
+
+```sh
+!curl -fsSL https://jer.app/ferry-install
+```
+
 Framework-agnostic library that automates the Hack Club YSWS submission flow.
 Mount it at `/submit/*` on any server-side route, feed it `Request`s, return the
 `Response`s it hands back. It handles Hack Club Auth, Hackatime, Airtable, and the
 Fillout hand-off.
 
-See [`DESIGN.md`](./DESIGN.md) for the architecture and decisions.
+[`INSTALL.md`](./INSTALL.md) is a guide for adding Ferry to an existing
+project. See [`DESIGN.md`](./DESIGN.md) for the architecture and decisions.
 
 > **Status:** the full flow works end to end — **Hack Club Auth → eligibility →
 > Airtable upsert → Hackatime (reuse-or-connect) → project sync → Fillout**.
@@ -32,6 +39,24 @@ if (res) return res
 an error `Response` (and a `console.error`), and non-Ferry paths return `null`.
 It depends only on Web-standard APIs (`fetch`, `crypto.subtle`, …), so the same
 build runs on Node 18+, Bun, Deno, Cloudflare Workers, and edge.
+
+### `ferry.middleware()`
+
+Node servers that speak `(req, res, next)` instead of `Request`/`Response`
+(Express, Connect, a Vite dev server, raw `node:http`) get an adapter:
+
+```js
+app.use(ferry.middleware())
+```
+
+It builds a `Request` from the Node request, writes the `Response` back (keeping
+multiple `Set-Cookie` headers intact), and calls `next()` for paths Ferry
+doesn't own, so it can sit anywhere in the stack. Mounted without a `next` — as
+a bare `http` server handler — it 404s instead. The flow is GET-only, so the
+adapter doesn't read request bodies.
+
+`toNodeMiddleware(handle, { fallbackHost })` is exported separately for wrapping
+a `handle` function directly.
 
 ## Configuration
 
@@ -105,5 +130,5 @@ the host mounts you (e.g. `/api/submit` on Vercel) and register the callbacks to
 match.
 
 Web-native hosts call `handle(request)` directly; Node servers use the
-`middleware()` adapter. Runtimes without `process.env` (Workers) pass the env
-bag: `createFerry({ env })`.
+[`middleware()`](#ferrymiddleware) adapter. Runtimes without `process.env`
+(Workers) pass the env bag: `createFerry({ env })`.
