@@ -29,6 +29,7 @@ const identity: HcaIdentity = {
   last_name: 'Woolley',
   primary_email: 'jeremy@example.com',
   birthday: '2000-01-01',
+  phone_number: '+18028675309',
   addresses: [
     {
       line_1: '212 Battery St',
@@ -112,6 +113,7 @@ describe('upsertUser()', () => {
     expect(upsertBody?.records[0].fields['First Name']).toBe('Jeremy')
     expect(upsertBody?.records[0].fields.Email).toBe('jeremy@example.com')
     expect(upsertBody?.records[0].fields.Birthday).toBe('2000-01-01')
+    expect(upsertBody?.records[0].fields['Phone Number']).toBe('+18028675309')
     expect(upsertBody?.records[0].fields['Address (Line 1)']).toBe(
       '212 Battery St'
     )
@@ -148,6 +150,95 @@ describe('upsertUser()', () => {
     expect(result.authToken).toBe('kept-token')
     // one request only — no create-only follow-up PATCH.
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  /** Run an upsert against an existing row and return the fields it sent. */
+  async function upsertedFields(
+    ident: HcaIdentity
+  ): Promise<Record<string, unknown>> {
+    let sent: Record<string, unknown> = {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+        sent = JSON.parse(init?.body as string).records[0].fields
+        return json({
+          records: [{ id: 'recExisting', fields: { 'Auth Token': 'kept' } }],
+          createdRecords: [],
+        })
+      })
+    )
+    await upsertUser(cfg, ident)
+    return sent
+  }
+
+  it("falls back to the primary address's phone number", async () => {
+    const fields = await upsertedFields({
+      ...identity,
+      phone_number: undefined,
+      addresses: [{ ...identity.addresses?.[0], phone_number: '+15550100' }],
+    })
+    expect(fields['Phone Number']).toBe('+15550100')
+  })
+
+  it('leaves Phone Number out when the identity has none', async () => {
+    const fields = await upsertedFields({
+      ...identity,
+      phone_number: undefined,
+    })
+    expect('Phone Number' in fields).toBe(false)
+  })
+
+  it('retries without Phone Number when the base has no such field', async () => {
+    const sent: Record<string, unknown>[] = []
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+        const fields = JSON.parse(init?.body as string).records[0].fields
+        sent.push(fields)
+        if ('Phone Number' in fields) {
+          return json(
+            {
+              error: {
+                type: 'UNKNOWN_FIELD_NAME',
+                message: 'Unknown field name: "Phone Number"',
+              },
+            },
+            422
+          )
+        }
+        return json({
+          records: [{ id: 'recExisting', fields: { 'Auth Token': 'kept' } }],
+          createdRecords: [],
+        })
+      })
+    )
+
+    const result = await upsertUser(cfg, identity)
+    expect(result.authToken).toBe('kept')
+    expect(sent).toHaveLength(2)
+    expect('Phone Number' in (sent[1] ?? {})).toBe(false)
+    expect(sent[1]?.['First Name']).toBe('Jeremy')
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+  })
+
+  it('does not swallow an unknown-field error for any other field', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        json(
+          {
+            error: {
+              type: 'UNKNOWN_FIELD_NAME',
+              message: 'Unknown field name: "Birthday"',
+            },
+          },
+          422
+        )
+      )
+    )
+    await expect(upsertUser(cfg, identity)).rejects.toThrow(/Birthday/)
   })
 
   it('throws when the identity has no Slack ID', async () => {

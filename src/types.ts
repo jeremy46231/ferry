@@ -81,7 +81,9 @@ export interface FerryConfig {
      *
      * Env: `FERRY_HCA_SCOPES`, space or comma separated. Default
      * `['basic_info', 'name', 'verification_status', 'birthdate', 'address']`,
-     * the standard YSWS set.
+     * the standard YSWS set. The phone number is saved whenever Hack Club Auth
+     * returns one, which `basic_info` already covers; `phone` grants the same
+     * field on its own.
      */
     scopes?: string[]
   }
