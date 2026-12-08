@@ -199,10 +199,14 @@ Hackatime tokens are persisted (in Airtable) for reuse.
   OIDC scopes `openid`/`profile`/`email` (redundant here, and not granted). The
   HQ-gated `basic_info` bundle carries email, name, verification/eligibility and
   the Slack ID — our dedup key (no Slack ID → no Airtable row) — so **no explicit
-  `slack_id` scope is needed**.
+  `slack_id` scope is needed**. It also returns `phone_number`, so the `phone`
+  scope isn't requested by default either (it isn't in HCA's "Default YSWS
+  scopes" preset); an app without `basic_info` can add `phone` via
+  `FERRY_HCA_SCOPES` and gets the same field.
 - `/api/v1/me` fields used: `id`, `ysws_eligible`, `verification_status`,
-  `first_name`, `last_name`, `primary_email`, `slack_id`, `birthday`,
-  `addresses[]` (line_1/2, city, state, postal_code, country).
+  `first_name`, `last_name`, `primary_email`, `slack_id`, `phone_number`,
+  `birthday`, `addresses[]` (line_1/2, city, state, postal_code, country,
+  phone_number).
 
 **Hackatime** (`hackatime.hackclub.com`)
 
@@ -220,8 +224,10 @@ Talk to Airtable via REST (`fetch`). Tables (names overridable):
 - **User** — one row per submitter, **deduped by Slack ID** via a single
   Airtable `performUpsert` (merge on `Slack ID`) — no find-then-write round trip.
   Written by Ferry: `Slack ID`, `First Name`, `Last Name`, `Email`, `Birthday`,
-  address parts, `Hackatime User ID`, `Hackatime Token` (stored as-is), and
-  `Auth Token`. The `Auth Token` is left out of the upsert (so returning users
+  `Phone Number`, address parts, `Hackatime User ID`, `Hackatime Token` (stored
+  as-is), and `Auth Token`. `Phone Number` is the account's number, falling back
+  to the primary address's; a base that predates the field still works (Ferry
+  logs a warning and retries the upsert without it). The `Auth Token` is left out of the upsert (so returning users
   keep theirs); Ferry **mints one only for a freshly-created row** (a second
   create-only PATCH). It's the Fillout linking key.
 - **Hackatime Projects** — `Name`, `Time` (duration = total seconds), `User`

@@ -71,7 +71,11 @@ export interface ResolvedConfig {
 // `address` add those identity fields. We deliberately DON'T request the generic
 // OIDC scopes `openid`/`profile`/`email`: apps must be permitted for each scope
 // they request or the authorize step fails, and those aren't granted to YSWS
-// apps (nor needed — `basic_info` already covers the data).
+// apps (nor needed — `basic_info` already covers the data). The same goes for
+// `phone`: `basic_info` already returns `phone_number`, and `phone` isn't in
+// HCA's "Default YSWS scopes" preset, so requesting it by default would break
+// authorize for apps set up from that preset. An app without `basic_info` can
+// add `phone` through `FERRY_HCA_SCOPES` and the number is saved the same way.
 const DEFAULT_HCA_SCOPES = [
   'basic_info',
   'name',

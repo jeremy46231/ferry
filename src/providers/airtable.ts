@@ -22,6 +22,7 @@ const USER_FIELDS = {
   lastName: 'Last Name',
   email: 'Email',
   birthday: 'Birthday',
+  phone: 'Phone Number',
   addressLine1: 'Address (Line 1)',
   addressLine2: 'Address (Line 2)',
   city: 'City',
@@ -125,6 +126,10 @@ function identityToUserFields(identity: HcaIdentity): Record<string, unknown> {
     [USER_FIELDS.lastName]: identity.last_name,
     [USER_FIELDS.email]: identity.primary_email,
     [USER_FIELDS.birthday]: identity.birthday,
+    // The account-level number (`phone` / `basic_info` scope), else the one
+    // attached to the shipping address (`address` scope).
+    [USER_FIELDS.phone]:
+      identity.phone_number || address?.phone_number || undefined,
     [USER_FIELDS.addressLine1]: address?.line_1,
     [USER_FIELDS.addressLine2]: address?.line_2,
     [USER_FIELDS.city]: address?.city,
@@ -138,6 +143,12 @@ function identityToUserFields(identity: HcaIdentity): Record<string, unknown> {
     if (fields[key] === undefined) delete fields[key]
   }
   return fields
+}
+
+/** Whether an `airtableFetch` failure is Airtable rejecting `field` as unknown. */
+function isUnknownFieldError(err: unknown, field: string): boolean {
+  const message = err instanceof Error ? err.message : ''
+  return message.includes('UNKNOWN_FIELD_NAME') && message.includes(field)
 }
 
 export interface UpsertResult {
@@ -170,14 +181,35 @@ export async function upsertUser(
   const table = encodeURIComponent(cfg.tables.users)
   const fields = identityToUserFields(identity)
 
-  const res = await airtableFetch<UpsertResponse>(cfg, table, {
-    method: 'PATCH',
-    body: JSON.stringify({
-      performUpsert: { fieldsToMergeOn: [USER_FIELDS.slackId] },
-      records: [{ fields }],
-      typecast: true,
-    }),
-  })
+  const upsert = (f: Record<string, unknown>) =>
+    airtableFetch<UpsertResponse>(cfg, table, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        performUpsert: { fieldsToMergeOn: [USER_FIELDS.slackId] },
+        records: [{ fields: f }],
+        typecast: true,
+      }),
+    })
+
+  let res: UpsertResponse
+  try {
+    res = await upsert(fields)
+  } catch (err) {
+    // `Phone Number` is newer than the rest of the schema. A base set up before
+    // it existed rejects the whole write, so carry on without the phone number
+    // rather than blocking every submission until the column is added.
+    if (
+      !(USER_FIELDS.phone in fields) ||
+      !isUnknownFieldError(err, USER_FIELDS.phone)
+    ) {
+      throw err
+    }
+    console.warn(
+      `[ferry] ${cfg.tables.users} has no "${USER_FIELDS.phone}" field, so phone numbers are not being saved. Add it to the table to store them.`
+    )
+    const { [USER_FIELDS.phone]: _phone, ...rest } = fields
+    res = await upsert(rest)
+  }
   const record = res.records[0]
   if (!record) throw new Error('airtable upsert returned no record')
   const created = res.createdRecords?.includes(record.id) ?? false
